@@ -1,32 +1,24 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
-  MessageCircle, X, Send, ArrowLeft, User as UserIcon, ShieldCheck,
-  Mic, MicOff, Square, Play, Pause, Phone, PhoneOff, Video, VideoOff,
-  Trash2, MapPin,
+  MessageCircle, X, Send, ArrowLeft, User as UserIcon,
+  Mic, MicOff, Square, Play, Pause,
+  Phone, PhoneOff, Video, VideoOff, Trash2,
 } from "lucide-react";
 import {
   collection, doc, onSnapshot, addDoc, deleteDoc, setDoc, updateDoc,
   runTransaction, serverTimestamp, orderBy, query, where,
 } from "firebase/firestore";
 import AgoraRTC from "agora-rtc-sdk-ng";
-import { db } from "./firebase";
 import { useAuth } from "./AuthContext";
+import { db } from "./firebase";
 
 /* ---------- Կարգավորումներ ---------- */
-const THEME = {
-  "--eb-primary": "#2b1b5a",
-  "--eb-accent": "#ff6b2c",
-  "--eb-soft": "#f6f4fb",
-};
+const ADMIN_EMAILS = ["mansargsyan407@gmail.com"];
+const AGORA_APP_ID = "68fb5f54cfa7407aabe0763c705aa345";
+const TOKEN_URL = "https://token-server-livid.vercel.app/api/token";
 const MAX_RECORD_MS = 20000;
 const RING_TIMEOUT_MS = 30000;
 const ENDED = ["ended", "declined", "missed"];
-
-/* ---------- Agora App ID (Testing Mode) ---------- */
-const AGORA_APP_ID = "68fb5f54cfa7407aabe0763c705aa345";
-
-// ⚠️ ԱՅՍՏԵՂ ԳՐԻՐ ՔՈ GMAIL-Ը, ՈՐՊԵՍԶԻ ԵՐԲ ՄՈՒՏՔ ԳՈՐԾԵՍ, ԼԻՆԵՍ ԱԴՄԻՆ (Operator)
-const ADMIN_EMAIL = "mansargsyan407@gmail.com"; 
 
 const blobToBase64 = (blob) =>
   new Promise((res, rej) => {
@@ -36,56 +28,53 @@ const blobToBase64 = (blob) =>
     r.readAsDataURL(blob);
   });
 
-const mapsUrl = (l) => `https://www.google.com/maps?q=${l.latitude},${l.longitude}`;
+const pickMime = () => {
+  if (typeof MediaRecorder === "undefined") return "";
+  return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"]
+    .find((t) => MediaRecorder.isTypeSupported?.(t)) || "";
+};
+
 const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
 const bubble = (mine) =>
   mine
-    ? "bg-[var(--eb-primary)] text-white rounded-br-sm"
-    : "bg-white text-[var(--eb-primary)] border border-gray-200 rounded-bl-sm";
+    ? "bg-[#e05a4e] text-white rounded-br-sm"
+    : "bg-white text-[#0d3a5c] border border-gray-200 rounded-bl-sm";
 
-/* ---------- Bubbles ---------- */
+/* ---------- Voice bubble ---------- */
 function VoiceBubble({ dataUrl, mine }) {
-  const ref = useRef(null);
+  const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   return (
     <div className={`flex items-center gap-2 rounded-2xl px-3 py-2 ${bubble(mine)}`}>
       <button
         type="button"
-        onClick={() => (playing ? ref.current?.pause() : ref.current?.play())}
-        className={`flex h-7 w-7 items-center justify-center rounded-full ${mine ? "bg-white/20" : "bg-[var(--eb-soft)]"}`}
-        aria-label={playing ? "Դադար" : "Նվագարկել"}
+        onClick={() => (playing ? audioRef.current?.pause() : audioRef.current?.play())}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${mine ? "bg-white/20" : "bg-gray-100"}`}
       >
         {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
       </button>
-      <audio ref={ref} src={dataUrl} className="hidden"
-        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
-      <span className="text-xs font-semibold">Ձայնային հաղորդագրություն</span>
+      <audio
+        ref={audioRef}
+        src={dataUrl}
+        className="hidden"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+      />
+      <span className="text-xs font-bold">Ձայնային հաղորդագրություն</span>
     </div>
   );
 }
 
-function LocationBubble({ m, mine }) {
-  return (
-    <a href={mapsUrl(m)} target="_blank" rel="noreferrer"
-      className={`flex items-center gap-2 rounded-2xl px-3 py-2 text-xs font-semibold ${bubble(mine)}`}>
-      <MapPin className="h-4 w-4" />
-      <span>
-        Գտնվելու վայր
-        {typeof m.accuracy === "number" && <span className="opacity-70"> (±{Math.round(m.accuracy)} մ)</span>}
-        <span className="block text-[10px] font-medium underline opacity-80">Բացել Google Maps-ում</span>
-      </span>
-    </a>
-  );
-}
-
 /* ---------- Widget ---------- */
-export default function EvocaChatWidget() {
+export default function ChatWidget() {
   const { user, login } = useAuth();
-  const [isOperator, setIsOperator] = useState(false);
+  const isAdmin = !!user && ADMIN_EMAILS.includes(user.email);
+
   const [open, setOpen] = useState(false);
-  const [customers, setCustomers] = useState([]);
-  const [selected, setSelected] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [selectedUser, setSelectedUser] = useState(null);
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState("");
   const [isRecording, setIsRecording] = useState(false);
@@ -102,70 +91,99 @@ export default function EvocaChatWidget() {
   const recorderRef = useRef(null);
   const chunksRef = useRef([]);
   const recTimeoutRef = useRef(null);
+
   const clientRef = useRef(null);
   const tracksRef = useRef([]);
   const callIdRef = useRef(null);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
+  const localVideoTrackRef = useRef(null);
+  const remoteVideoTrackRef = useRef(null);
 
-  const convId = isOperator ? selected?.uid : user?.uid;
+  // Callback ref-եր՝ video track-ը նվագարկվում է հենց container-ը DOM-ում հայտնվի
+  const attachLocalVideo = useCallback((el) => {
+    localVideoRef.current = el;
+    if (el) localVideoTrackRef.current?.play(el);
+  }, []);
+  const attachRemoteVideo = useCallback((el) => {
+    remoteVideoRef.current = el;
+    if (el) remoteVideoTrackRef.current?.play(el);
+  }, []);
 
-  // Օպերատորի/Ադմինի ստուգում (ավելացվել է նաև կոնկրետ Gmail ստուգում)
+  const convId = isAdmin ? selectedUser?.email : user?.email;
+
+  const onSnapError = (label) => (err) => {
+    console.error(`[firestore:${label}]`, err);
+    setCallError(`Սխալ (${label}): ${err.code || err.message}`);
+  };
+
+  /* Օգտատիրոջ ավտոմատ գրանցում Firestore-ում մուտք գործելիս */
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      if (!user) return setIsOperator(false);
-      
-      // Եթե մուտք գործողի էլ. փոստը համընկնում է ADMIN_EMAIL-ի հետ, միանգամից դարձնում ենք օպերատոր
-      if (user.email === ADMIN_EMAIL) {
-        if (alive) setIsOperator(true);
-        return;
+    if (!user || isAdmin) return;
+    const registerUser = async () => {
+      try {
+        await setDoc(
+          doc(db, "users", user.email),
+          {
+            email: user.email,
+            name: user.displayName || user.email.split("@")[0],
+            picture: user.photoURL || "",
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        console.error("Error registering user:", err);
       }
+    };
+    registerUser();
+  }, [user, isAdmin]);
 
-      if (typeof user.getIdTokenResult === "function") {
-        const r = await user.getIdTokenResult();
-        if (alive) setIsOperator(r.claims.operator === true);
-      } else setIsOperator(user.isOperator === true);
-    })();
-    return () => { alive = false; };
-  }, [user]);
-
-  // Հաճախորդի տվյալների գրանցում բազայում, եթե օպերատոր չէ
+  /* Admin՝ user-ների ցուցակ */
   useEffect(() => {
-    if (!open || !user || isOperator) return;
-    setDoc(doc(db, "users", user.uid), {
-      uid: user.uid, email: user.email || "", name: user.displayName || user.name || user.email || "",
-      picture: user.photoURL || user.picture || "",
-    }, { merge: true }).catch(console.error);
-  }, [open, user, isOperator]);
+    if (!open || !isAdmin) return;
+    return onSnapshot(
+      collection(db, "users"),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data())
+          .filter((u) => u.email && !ADMIN_EMAILS.includes(u.email));
+        list.sort((a, b) => (b.lastMessageAt?.seconds || 0) - (a.lastMessageAt?.seconds || 0));
+        setUsers(list);
+      },
+      onSnapError("users")
+    );
+  }, [open, isAdmin]);
 
-  // Հաճախորդների ցանկի թարմացում օպերատորի համար (բացառելով հենց օպերատորին ցանկից)
+  /* Հաղորդագրություններ */
   useEffect(() => {
-    if (!open || !isOperator) return;
-    return onSnapshot(collection(db, "users"), (snap) => {
-      const list = snap.docs
-        .map((d) => d.data())
-        .filter((u) => u.email !== ADMIN_EMAIL); // Օպերատորին չենք ցույց տալիս հաճախորդների մեջ
-      
-      list.sort((a, b) => (b.lastMessageAt?.seconds || 0) - (a.lastMessageAt?.seconds || 0));
-      setCustomers(list);
-    });
-  }, [open, isOperator]);
-
-  useEffect(() => {
-    if (!open || !convId) return setMessages([]);
+    if (!open || !convId) { setMessages([]); return; }
     const q = query(collection(db, "conversations", convId, "messages"), orderBy("createdAt", "asc"));
-    return onSnapshot(q, (snap) => setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
+    return onSnapshot(
+      q,
+      (snap) => setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      onSnapError("messages")
+    );
   }, [open, convId]);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
 
   const send = async (payload, preview) => {
     await addDoc(collection(db, "conversations", convId, "messages"), {
-      ...payload, sender: isOperator ? "operator" : "customer", createdAt: serverTimestamp(),
+      ...payload,
+      sender: isAdmin ? "admin" : "user",
+      createdAt: serverTimestamp(),
     });
-    await setDoc(doc(db, "users", convId),
-      { uid: convId, lastMessageAt: serverTimestamp(), lastMessageText: preview }, { merge: true });
+    await setDoc(
+      doc(db, "users", convId),
+      {
+        email: convId,
+        name: isAdmin ? (selectedUser?.name || convId) : (user?.displayName || convId.split("@")[0]),
+        picture: isAdmin ? (selectedUser?.picture || "") : (user?.photoURL || ""),
+        lastMessageAt: serverTimestamp(),
+        lastMessageText: preview,
+      },
+      { merge: true }
+    );
   };
 
   const sendText = async (e) => {
@@ -173,30 +191,24 @@ export default function EvocaChatWidget() {
     const t = text.trim();
     if (!t || !convId) return;
     setText("");
-    await send({ type: "text", text: t }, t).catch(console.error);
+    await send({ type: "text", text: t }, t).catch(onSnapError("send"));
   };
 
-  const deleteMessage = (id) =>
-    deleteDoc(doc(db, "conversations", convId, "messages", id)).catch(console.error);
-
-  const shareLocation = () => {
-    if (!navigator.geolocation) return setCallError("Ձեր browser-ը չի աջակցում գտնվելու վայրի որոշումը։");
-    if (!window.confirm("Ուղարկե՞լ ձեր ընթացիկ գտնվելու վայրը բանկի աշխատակցին։")) return;
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        const { latitude, longitude, accuracy } = p.coords;
-        send({ type: "location", latitude, longitude, accuracy }, "📍 Գտնվելու վայր").catch(console.error);
-      },
-      () => setCallError("Չհաջողվեց որոշել գտնվելու վայրը։ Ստուգեք թույլտվությունը։"),
-      { enableHighAccuracy: true, timeout: 15000 }
-    );
+  const deleteMessage = async (m) => {
+    try {
+      await deleteDoc(doc(db, "conversations", convId, "messages", m.id));
+    } catch (err) {
+      onSnapError("delete")(err);
+    }
   };
 
+  /* ---------- Ձայնային հաղորդագրություն ---------- */
   const startRecording = async () => {
     if (!convId) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream);
+      const mimeType = pickMime();
+      const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       recorderRef.current = rec;
       chunksRef.current = [];
       rec.ondataavailable = (e) => e.data.size > 0 && chunksRef.current.push(e.data);
@@ -206,10 +218,12 @@ export default function EvocaChatWidget() {
         setIsRecording(false);
         setUploading(true);
         try {
-          const dataUrl = await blobToBase64(new Blob(chunksRef.current, { type: "audio/webm" }));
+          const blob = new Blob(chunksRef.current, { type: rec.mimeType || mimeType || "audio/webm" });
+          const dataUrl = await blobToBase64(blob);
           await send({ type: "voice", audioData: dataUrl }, "🎤 Ձայնային հաղորդագրություն");
         } catch (err) {
           console.error("Voice save failed:", err);
+          setCallError("Չհաջողվեց ուղարկել ձայնային հաղորդագրությունը։");
         } finally {
           setUploading(false);
         }
@@ -218,7 +232,8 @@ export default function EvocaChatWidget() {
       setIsRecording(true);
       recTimeoutRef.current = setTimeout(() => rec.state === "recording" && rec.stop(), MAX_RECORD_MS);
     } catch (err) {
-      setCallError("Խոսափողի մուտքը արգելված է։ Թույլատրեք այն browser-ի կարգավորումներում։");
+      console.error(err);
+      setCallError("Խոսափողի մուտքը արգելված է կամ անհասանելի է։");
     }
   };
   const stopRecording = () => recorderRef.current?.state === "recording" && recorderRef.current.stop();
@@ -231,6 +246,8 @@ export default function EvocaChatWidget() {
       console.error("Error stopping tracks:", e);
     }
     tracksRef.current = [];
+    localVideoTrackRef.current = null;
+    remoteVideoTrackRef.current = null;
     const c = clientRef.current;
     clientRef.current = null;
     if (c) await c.leave().catch(() => {});
@@ -247,17 +264,19 @@ export default function EvocaChatWidget() {
 
   const hangUp = async () => {
     const id = callIdRef.current;
-    if (id) {
-      await updateDoc(doc(db, "calls", id), { status: "ended" }).catch(() => {});
-    }
+    if (id) await updateDoc(doc(db, "calls", id), { status: "ended" }).catch(() => {});
     await cleanupCall();
   };
 
   const failCall = async (err) => {
     console.error("[call] failed:", err);
-    const errMsg = err?.message || err?.name || "";
-    if (/permission|notallowed/i.test(errMsg)) {
-      setCallError("Խոսափողի/տեսախցիկի մուտքը արգելված է կամ զբաղված է այլ հավելվածով։");
+    const msg = `${err?.code || ""} ${err?.message || err?.name || ""}`;
+    if (err?.code === "permission-denied") {
+      setCallError("Firebase-ը մերժեց զանգի հասանելիությունը։ Ստուգեք Firestore Rules-ը։");
+    } else if (/token request failed|Failed to fetch/i.test(msg)) {
+      setCallError("Token server-ը չի պատասխանում։ Ստուգեք TOKEN_URL-ը։");
+    } else if (/dynamic use static key|CAN_NOT_GET_GATEWAY_SERVER|invalid vendor key|invalid token|invalid app/i.test(msg)) {
+      setCallError("Agora token-ը սխալ է։ Ստուգեք, որ App ID-ն և certificate-ը նույն project-ինն են։");
     } else {
       setCallError("Չհաջողվեց միանալ զանգին։ Փորձեք նորից։");
     }
@@ -265,46 +284,91 @@ export default function EvocaChatWidget() {
   };
 
   const joinChannel = async (channel, type) => {
-    try {
-      const client = AgoraRTC.createClient({ mode: "rtc", codec: "vp8" });
-      clientRef.current = client;
+    AgoraRTC.onAutoplayFailed = () => setCallError("Սեղմեք էկրանի վրա՝ ձայնը միացնելու համար։");
 
-      client.on("user-published", async (ru, media) => {
+    const client = AgoraRTC.createClient({ mode: "rtc", codec: "vp8" });
+    clientRef.current = client;
+
+    client.on("user-published", async (ru, media) => {
+      try {
         await client.subscribe(ru, media);
-        if (media === "video" && remoteVideoRef.current) ru.videoTrack.play(remoteVideoRef.current);
+        if (media === "video") {
+          remoteVideoTrackRef.current = ru.videoTrack;
+          if (remoteVideoRef.current) ru.videoTrack.play(remoteVideoRef.current);
+        }
         if (media === "audio") ru.audioTrack.play();
-      });
-      client.on("user-left", () => hangUp());
+      } catch (e) {
+        console.error("subscribe failed", e);
+      }
+    });
+    client.on("user-unpublished", (ru, media) => {
+      if (media === "video") remoteVideoTrackRef.current = null;
+    });
+    client.on("user-left", () => hangUp());
 
-      await client.join(AGORA_APP_ID, channel, null, null);
+    const tracks = [];
+    tracksRef.current = tracks;
+    const missing = [];
 
-      const tracks = [await AgoraRTC.createMicrophoneAudioTrack()];
-      if (type === "video") {
+    try {
+      tracks.push(await AgoraRTC.createMicrophoneAudioTrack());
+    } catch (e) {
+      console.warn("Microphone unavailable:", e);
+      missing.push("խոսափողը");
+    }
+
+    if (type === "video") {
+      try {
         const cam = await AgoraRTC.createCameraVideoTrack();
         tracks.push(cam);
+        localVideoTrackRef.current = cam;
         if (localVideoRef.current) cam.play(localVideoRef.current);
+      } catch (e) {
+        console.warn("Camera unavailable:", e);
+        missing.push("տեսախցիկը");
       }
-      tracksRef.current = tracks;
-      await client.publish(tracks);
-    } catch (err) {
-      throw err;
+    }
+
+    const tokenRes = await fetch(`${TOKEN_URL}?channel=${encodeURIComponent(channel)}`);
+    if (!tokenRes.ok) throw new Error("token request failed");
+    const { token } = await tokenRes.json();
+    if (!token) throw new Error("token request failed");
+    await client.join(AGORA_APP_ID, channel, token, null);
+
+    if (tracks.length > 0) await client.publish(tracks);
+
+    if (missing.length > 0) {
+      setCallError(
+        `Ձեր ${missing.join(" և ")} հասանելի չէ (գուցե զբաղված է այլ browser-ով), զանգը շարունակվում է առանց դրա։`
+      );
     }
   };
 
+  /* Մուտքային զանգեր */
   useEffect(() => {
     if (!user) return;
     const base = [collection(db, "calls"), where("status", "==", "ringing")];
-    const q = isOperator
-      ? query(...base, where("initiator", "==", "customer"))
-      : query(...base, where("customerId", "==", user.uid), where("initiator", "==", "operator"));
-    return onSnapshot(q, (snap) => {
-      const fresh = snap.docs.filter((d) => {
-        const t = d.data().createdAt?.toMillis?.();
-        return !t || Date.now() - t < RING_TIMEOUT_MS + 5000;
-      });
-      setIncoming(fresh[0] ? { id: fresh[0].id, ...fresh[0].data() } : null);
-    });
-  }, [user, isOperator]);
+    const q = isAdmin
+      ? query(...base, where("initiator", "==", "user"))
+      : query(...base, where("customerId", "==", user.email), where("initiator", "==", "admin"));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const fresh = snap.docs.filter((d) => {
+          const t = d.data().createdAt?.toMillis?.();
+          return !t || Date.now() - t < RING_TIMEOUT_MS + 5000;
+        });
+        setIncoming(fresh[0] ? { id: fresh[0].id, ...fresh[0].data() } : null);
+      },
+      onSnapError("calls")
+    );
+  }, [user, isAdmin]);
+
+  useEffect(() => {
+    if (!incoming) return;
+    const t = setTimeout(() => setIncoming(null), RING_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [incoming?.id]);
 
   useEffect(() => {
     if (!activeCall?.id) return;
@@ -336,27 +400,34 @@ export default function EvocaChatWidget() {
     return () => clearInterval(t);
   }, [activeCall?.status]);
 
+  useEffect(() => {
+    const onLeave = () => {
+      const id = callIdRef.current;
+      if (id) updateDoc(doc(db, "calls", id), { status: "ended" }).catch(() => {});
+    };
+    window.addEventListener("pagehide", onLeave);
+    return () => window.removeEventListener("pagehide", onLeave);
+  }, []);
+
   useEffect(() => () => { leaveChannel(); }, []);
 
   const startCall = async (type) => {
     if (!convId || activeCall) return;
     setCallError(null);
-    let ref = null;
+    let callRef = null;
     try {
-      ref = await addDoc(collection(db, "calls"), {
+      callRef = await addDoc(collection(db, "calls"), {
         customerId: convId,
-        initiator: isOperator ? "operator" : "customer",
+        initiator: isAdmin ? "admin" : "user",
         type,
         status: "ringing",
         createdAt: serverTimestamp(),
       });
-      callIdRef.current = ref.id;
-      setActiveCall({ id: ref.id, type, status: "ringing", isCaller: true });
-      await joinChannel(ref.id, type);
+      callIdRef.current = callRef.id;
+      setActiveCall({ id: callRef.id, type, status: "ringing", isCaller: true });
+      await joinChannel(callRef.id, type);
     } catch (err) {
-      if (ref) {
-        await updateDoc(doc(db, "calls", ref.id), { status: "ended" }).catch(() => {});
-      }
+      if (callRef) await updateDoc(doc(db, "calls", callRef.id), { status: "ended" }).catch(() => {});
       await failCall(err);
     }
   };
@@ -367,10 +438,10 @@ export default function EvocaChatWidget() {
     setCallError(null);
     try {
       await runTransaction(db, async (tx) => {
-        const ref = doc(db, "calls", call.id);
-        const s = await tx.get(ref);
+        const callRef = doc(db, "calls", call.id);
+        const s = await tx.get(callRef);
         if (s.data()?.status !== "ringing") throw new Error("taken");
-        tx.update(ref, { status: "active", ...(isOperator ? { operatorId: user.uid } : {}) });
+        tx.update(callRef, { status: "active" });
       });
     } catch (err) {
       setIncoming(null);
@@ -380,8 +451,8 @@ export default function EvocaChatWidget() {
       callIdRef.current = call.id;
       setActiveCall({ id: call.id, type: call.type, status: "active", isCaller: false });
       setIncoming(null);
-      if (isOperator) {
-        setSelected(customers.find((c) => c.uid === call.customerId) || { uid: call.customerId, name: "Հաճախորդ" });
+      if (isAdmin) {
+        setSelectedUser(users.find((u) => u.email === call.customerId) || { email: call.customerId, name: call.customerId });
         setOpen(true);
       }
       await joinChannel(call.id, call.type);
@@ -405,191 +476,220 @@ export default function EvocaChatWidget() {
     if (t) { t.setEnabled(cameraOff); setCameraOff(!cameraOff); }
   };
 
-  if (!user) {
-    return (
-      <button
-        onClick={login}
-        className="fixed bottom-6 right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[#ff6b2c] text-white shadow-xl hover:brightness-95"
-        aria-label="Մուտք գործել՝ աջակցության չաթի համար"
-        title="Մուտք գործեք՝ աջակցության չաթի համար"
-      >
-        <MessageCircle className="h-6 w-6" />
-      </button>
-    );
-  }
-
-  const iconBtn = "flex h-8 w-8 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+  const iconBtn = "flex h-8 w-8 items-center justify-center rounded-full bg-white/10 hover:bg-white/20";
   const ctrlBtn = "flex h-12 w-12 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25";
 
   return (
-    <div style={THEME}>
+    <>
+      {/* Error toast */}
       {callError && (
         <div role="alert" className="fixed bottom-28 right-6 z-[80] w-72 rounded-2xl border border-red-200 bg-red-50 p-3 shadow-xl">
-          <p className="text-xs font-semibold text-red-700">{callError}</p>
-          <button onClick={() => setCallError(null)} className="mt-2 text-[11px] font-semibold text-red-500 underline">Փակել</button>
+          <p className="break-words text-xs font-semibold text-red-700">{callError}</p>
+          <button onClick={() => setCallError(null)} className="mt-2 text-[11px] font-semibold text-red-500 underline">
+            Փակել
+          </button>
         </div>
       )}
 
+      {/* Incoming call */}
       {incoming && !activeCall && (
-        <div className="fixed bottom-28 right-6 z-[60] w-72 rounded-2xl border border-gray-200 bg-white p-4 shadow-xl">
-          <p className="text-xs font-semibold text-gray-500">{incoming.type === "video" ? "Մուտքային տեսազանգ" : "Մուտքային զանգ"}</p>
-          <p className="mt-1 text-sm font-bold text-[var(--eb-primary)]">
-            {isOperator ? customers.find((c) => c.uid === incoming.customerId)?.name || "Հաճախորդ" : "Evocabank աշխատակից"}
+        <div className="fixed bottom-28 right-6 z-[60] w-72 rounded-2xl border border-gray-200 bg-white p-4 shadow-2xl">
+          <p className="text-xs font-bold uppercase text-gray-400">
+            {incoming.type === "video" ? "Մուտքային տեսազանգ" : "Մուտքային զանգ"}
+          </p>
+          <p className="mt-1 text-sm font-black text-[#0d3a5c]">
+            {isAdmin
+              ? users.find((u) => u.email === incoming.customerId)?.name || incoming.customerId
+              : "Team աջակցություն"}
           </p>
           <div className="mt-3 flex gap-2">
-            <button onClick={acceptCall} className="flex flex-1 items-center justify-center gap-1 rounded-full bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700">
+            <button onClick={acceptCall} className="flex flex-1 items-center justify-center gap-1 rounded-full bg-emerald-500 py-2 text-xs font-black text-white hover:bg-emerald-600">
               <Phone className="h-4 w-4" /> Ընդունել
             </button>
-            <button onClick={declineCall} className="flex flex-1 items-center justify-center gap-1 rounded-full bg-red-600 py-2 text-xs font-bold text-white hover:bg-red-700">
+            <button onClick={declineCall} className="flex flex-1 items-center justify-center gap-1 rounded-full bg-red-500 py-2 text-xs font-black text-white hover:bg-red-600">
               <PhoneOff className="h-4 w-4" /> Մերժել
             </button>
           </div>
         </div>
       )}
 
+      {/* Active call overlay */}
       {activeCall && (
-        <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-[#140d2e]/90">
-          <p className="mb-3 text-sm font-semibold text-white/80">
+        <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-black/85">
+          <p className="mb-3 text-sm font-bold text-white/80">
             {activeCall.status === "ringing" ? "Զանգում է..." : fmt(seconds)}
           </p>
+
           {activeCall.type === "video" ? (
-            <div className="relative h-[70vh] w-[92vw] max-w-3xl overflow-hidden rounded-2xl bg-[#1d1442]">
-              <div ref={remoteVideoRef} className="h-full w-full" />
-              <div ref={localVideoRef} className="absolute bottom-4 right-4 h-32 w-24 overflow-hidden rounded-xl border-2 border-white/30 bg-[#2b1b5a] sm:h-40 sm:w-32" />
+            <div className="relative h-[70vh] w-[92vw] max-w-3xl overflow-hidden rounded-2xl bg-slate-900">
+              <div ref={attachRemoteVideo} className="h-full w-full" />
+              <div
+                ref={attachLocalVideo}
+                className="absolute bottom-4 right-4 h-32 w-24 overflow-hidden rounded-xl border-2 border-white/30 bg-slate-800 sm:h-40 sm:w-32"
+              />
             </div>
           ) : (
             <div className="flex h-32 w-32 items-center justify-center rounded-full bg-white/10">
               <Phone className="h-12 w-12 text-white" />
             </div>
           )}
+
           <div className="mt-6 flex items-center gap-4">
-            <button onClick={toggleMute} className={ctrlBtn} aria-label={muted ? "Միացնել խոսափողը" : "Անջատել խոսափողը"}>
+            <button onClick={toggleMute} className={ctrlBtn} aria-label="Mute">
               {muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
             </button>
             {activeCall.type === "video" && (
-              <button onClick={toggleCamera} className={ctrlBtn} aria-label={cameraOff ? "Միացնել տեսախցիկը" : "Անջատել տեսախցիկը"}>
+              <button onClick={toggleCamera} className={ctrlBtn} aria-label="Camera">
                 {cameraOff ? <VideoOff className="h-5 w-5" /> : <Video className="h-5 w-5" />}
               </button>
             )}
-            <button onClick={hangUp} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white hover:bg-red-700" aria-label="Ավարտել զանգը">
+            <button onClick={hangUp} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-500 text-white hover:bg-red-600" aria-label="Ավարտել">
               <PhoneOff className="h-6 w-6" />
             </button>
           </div>
         </div>
       )}
 
+      {/* Floating icon */}
       <button
         onClick={() => setOpen((o) => !o)}
-        className="fixed bottom-6 right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--eb-accent)] text-white shadow-xl transition hover:brightness-95 active:scale-95"
-        aria-label="Աջակցություն"
+        className="fixed bottom-6 right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[#e05a4e] text-white shadow-2xl hover:bg-[#c94a3f] active:scale-90 transition-all"
+        aria-label="Chat"
       >
         {open ? <X className="h-6 w-6" /> : <MessageCircle className="h-6 w-6" />}
       </button>
 
       {open && (
-        <div className={`fixed bottom-24 right-6 z-50 flex h-[520px] w-[92vw] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl ${isOperator ? "max-w-[640px]" : "max-w-[380px]"}`}>
-          {isOperator && (
-            <div className={`w-full flex-col border-r border-gray-100 sm:flex sm:w-64 ${selected ? "hidden" : "flex"}`}>
-              <div className="bg-[var(--eb-primary)] px-4 py-3 text-sm font-bold text-white">Հաճախորդներ ({customers.length})</div>
-              <div className="flex-1 overflow-y-auto">
-                {customers.length === 0 && <p className="p-4 text-xs text-gray-500">Դեռ հաճախորդներ չկան</p>}
-                {customers.map((u) => (
-                  <button key={u.uid} onClick={() => setSelected(u)}
-                    className={`flex w-full items-center gap-2 border-b border-gray-50 px-3 py-3 text-left hover:bg-[var(--eb-soft)] ${selected?.uid === u.uid ? "bg-[var(--eb-soft)]" : ""}`}>
-                    {u.picture ? (
-                      <img src={u.picture} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
-                    ) : (
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-200"><UserIcon className="h-4 w-4 text-gray-500" /></div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-bold text-[var(--eb-primary)]">{u.name || u.email}</p>
-                      <p className="truncate text-[11px] text-gray-500">{u.lastMessageText || u.email}</p>
-                    </div>
-                  </button>
-                ))}
-              </div>
+        <div className={`fixed bottom-24 right-6 z-50 flex h-[500px] w-[92vw] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl ${isAdmin ? "max-w-[640px]" : "max-w-[380px]"}`}>
+          {!user ? (
+            <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+              <MessageCircle className="mb-3 h-12 w-12 text-[#e05a4e]" />
+              <h3 className="text-base font-black text-[#0d3a5c]">Առցանց աջակցություն</h3>
+              <p className="mt-1 text-xs text-gray-500">
+                Զրույցը սկսելու և զանգեր կատարելու համար խնդրում ենք մուտք գործել ձեր հաշիվ։
+              </p>
+              <button
+                onClick={login}
+                className="mt-4 rounded-full bg-[#e05a4e] px-6 py-2.5 text-xs font-black text-white shadow-md hover:bg-[#c94a3f]"
+              >
+                Մուտք գործել Google-ով
+              </button>
             </div>
-          )}
-
-          <div className={`min-w-0 flex-1 flex-col ${isOperator && !selected ? "hidden sm:flex" : "flex"}`}>
-            <div className="flex items-center justify-between gap-2 bg-[var(--eb-primary)] px-4 py-3 text-white">
-              <div className="flex min-w-0 items-center gap-2">
-                {isOperator && (
-                  <button onClick={() => setSelected(null)} className="sm:hidden" aria-label="Հետ"><ArrowLeft className="h-4 w-4" /></button>
-                )}
-                <span className="truncate text-sm font-bold">
-                  {isOperator ? selected?.name || "Ընտրեք հաճախորդ" : "Evocabank աջակցություն"}
-                </span>
-              </div>
-              {convId && !activeCall && (
-                <div className="flex items-center gap-1">
-                  {!isOperator && (
-                    <button onClick={shareLocation} className={iconBtn} aria-label="Ուղարկել գտնվելու վայրը" title="Ուղարկել գտնվելու վայրը">
-                      <MapPin className="h-4 w-4" />
-                    </button>
-                  )}
-                  <button onClick={() => startCall("voice")} className={iconBtn} aria-label="Զանգ"><Phone className="h-4 w-4" /></button>
-                  <button onClick={() => startCall("video")} className={iconBtn} aria-label="Տեսազանգ"><Video className="h-4 w-4" /></button>
+          ) : (
+            <>
+              {isAdmin && (
+                <div className={`w-full flex-col border-r border-gray-100 sm:flex sm:w-56 ${selectedUser ? "hidden" : "flex"}`}>
+                  <div className="border-b border-gray-100 bg-[#0d3a5c] px-4 py-3 text-sm font-black text-white">
+                    Օգտատերեր ({users.length})
+                  </div>
+                  <div className="flex-1 overflow-y-auto">
+                    {users.length === 0 && <p className="p-4 text-xs text-gray-400">Դեռ գրանցված user չկա</p>}
+                    {users.map((u) => (
+                      <button
+                        key={u.email}
+                        onClick={() => setSelectedUser(u)}
+                        className={`flex w-full items-center gap-2 border-b border-gray-50 px-3 py-3 text-left hover:bg-gray-50 ${selectedUser?.email === u.email ? "bg-gray-100" : ""}`}
+                      >
+                        {u.picture ? (
+                          <img src={u.picture} alt="" referrerPolicy="no-referrer" className="h-8 w-8 shrink-0 rounded-full object-cover" />
+                        ) : (
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-200">
+                            <UserIcon className="h-4 w-4 text-gray-500" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-[#0d3a5c]">{u.name}</p>
+                          <p className="truncate text-[10px] text-gray-400">{u.lastMessageText || u.email}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
-            </div>
 
-            {!isOperator && (
-              <div className="flex items-start gap-2 bg-[var(--eb-soft)] px-3 py-2 text-[11px] leading-snug text-[var(--eb-primary)]">
-                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>Երբեք մի հայտնեք քարտի PIN-ը, CVV-ն կամ մեկանգամյա կոդերը։ Բանկի աշխատակիցը դրանք չի հարցնի։</span>
-              </div>
-            )}
-
-            <div className="flex-1 space-y-2 overflow-y-auto bg-slate-50 p-3">
-              {!convId && <p className="mt-10 text-center text-xs text-gray-500">Ընտրեք հաճախորդին ձախ ցուցակից՝ զրույցը սկսելու համար</p>}
-              {convId && !isOperator && messages.length === 0 && (
-                <p className="mt-10 text-center text-xs text-gray-500">Բարև։ Ինչո՞վ կարող ենք օգնել։</p>
-              )}
-              {messages.map((m) => {
-                const mine = m.sender === (isOperator ? "operator" : "customer");
-                return (
-                  <div key={m.id} className={`group flex items-center gap-1.5 ${mine ? "justify-end" : "justify-start"}`}>
-                    {mine && (
-                      <button type="button" onClick={() => deleteMessage(m.id)} aria-label="Ջնջել"
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-gray-400 opacity-0 transition-opacity hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100">
-                        <Trash2 className="h-3.5 w-3.5" />
+              <div className={`min-w-0 flex-1 flex-col ${isAdmin && !selectedUser ? "hidden sm:flex" : "flex"}`}>
+                <div className="flex items-center justify-between gap-2 border-b border-gray-100 bg-[#0d3a5c] px-4 py-3 text-white">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {isAdmin && (
+                      <button onClick={() => setSelectedUser(null)} className="sm:hidden">
+                        <ArrowLeft className="h-4 w-4" />
                       </button>
                     )}
-                    {m.type === "voice" ? (
-                      <VoiceBubble dataUrl={m.audioData} mine={mine} />
-                    ) : m.type === "location" ? (
-                      <LocationBubble m={m} mine={mine} />
-                    ) : (
-                      <div className={`max-w-[75%] break-words rounded-2xl px-3 py-2 text-xs font-medium ${bubble(mine)}`}>{m.text}</div>
-                    )}
+                    <span className="truncate text-sm font-black">
+                      {isAdmin ? selectedUser?.name || "Ընտրիր user" : "Աջակցություն"}
+                    </span>
                   </div>
-                );
-              })}
-              <div ref={bottomRef} />
-            </div>
+                  {convId && !activeCall && (
+                    <div className="flex items-center gap-1">
+                      <button onClick={() => startCall("voice")} className={iconBtn} aria-label="Զանգ"><Phone className="h-4 w-4" /></button>
+                      <button onClick={() => startCall("video")} className={iconBtn} aria-label="Տեսազանգ"><Video className="h-4 w-4" /></button>
+                    </div>
+                  )}
+                </div>
 
-            {convId && (
-              <form onSubmit={sendText} className="flex items-center gap-2 border-t border-gray-100 bg-white p-2">
-                <input
-                  type="text" value={text} onChange={(e) => setText(e.target.value)}
-                  placeholder="Գրեք հաղորդագրություն..."
-                  className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-xs outline-none focus:border-[var(--eb-primary)]"
-                />
-                <button type="button" onClick={isRecording ? stopRecording : startRecording} disabled={uploading}
-                  aria-label={isRecording ? "Կանգնեցնել ձայնագրումը" : "Ձայնագրել"}
-                  className={`flex h-8 w-8 items-center justify-center rounded-full text-white ${isRecording ? "animate-pulse bg-red-600" : "bg-[var(--eb-primary)] hover:brightness-110"}`}>
-                  {isRecording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                </button>
-                <button type="submit" disabled={!text.trim() || uploading} aria-label="Ուղարկել"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--eb-accent)] text-white hover:brightness-95 disabled:opacity-40">
-                  <Send className="h-3.5 w-3.5" />
-                </button>
-              </form>
-            )}
-          </div>
+                <div className="flex-1 space-y-2 overflow-y-auto bg-slate-50 p-3">
+                  {!convId && <p className="mt-10 text-center text-xs text-gray-400">Ընտրիր user ձախ ցուցակից՝ զրույցը սկսելու համար</p>}
+                  {messages.map((m) => {
+                    const mine = m.sender === (isAdmin ? "admin" : "user");
+                    return (
+                      <div key={m.id} className={`group flex items-center gap-1.5 ${mine ? "justify-end" : "justify-start"}`}>
+                        {mine && (
+                          <button
+                            type="button"
+                            onClick={() => deleteMessage(m)}
+                            aria-label="Ջնջել"
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-gray-400 opacity-0 transition-opacity hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {m.type === "voice" ? (
+                          <VoiceBubble dataUrl={m.audioData} mine={mine} />
+                        ) : (
+                          <div className={`max-w-[75%] break-words rounded-2xl px-3 py-2 text-sm ${bubble(mine)}`}>{m.text}</div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {uploading && (
+                    <div className="flex justify-end">
+                      <div className="rounded-2xl bg-[#e05a4e]/60 px-3 py-2 text-xs text-white">Ուղարկվում է ձայնագրությունը...</div>
+                    </div>
+                  )}
+                  <div ref={bottomRef} />
+                </div>
+
+                <form onSubmit={sendText} className="flex items-center gap-2 border-t border-gray-100 p-3">
+                  <input
+                    type="text"
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    placeholder={isRecording ? "Ձայնագրվում է... (առավելագույն 20 վրկ)" : "Գրիր հաղորդագրություն..."}
+                    disabled={!convId || isRecording}
+                    className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-[#e05a4e] focus:outline-none disabled:bg-gray-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={isRecording ? stopRecording : startRecording}
+                    disabled={!convId || uploading}
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all disabled:opacity-40 ${isRecording ? "animate-pulse bg-red-500 text-white" : "bg-gray-100 text-[#0d3a5c] hover:bg-gray-200"}`}
+                    aria-label="Ձայնային հաղորդագրություն"
+                  >
+                    {isRecording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!convId || isRecording || !text.trim()}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e05a4e] text-white transition-all hover:bg-[#c94a3f] active:scale-90 disabled:opacity-40"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </form>
+              </div>
+            </>
+          )}
         </div>
       )}
-    </div>
+    </>
   );
 }

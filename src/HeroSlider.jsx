@@ -1360,7 +1360,7 @@ function ExchangeRatesSection() {
 
 function Footer() {
   const { t } = useLang();
-  const linkCls = 'hover:text-purple-700 cursor-pointer';
+  const linkCls = 'block hover:text-purple-700 cursor-pointer';
   return (
     <footer className="w-full bg-[#f8f8fa] text-[#2d2d2d] pt-8 pb-6 px-6 border-t border-gray-100 text-xs relative">
       <div className="max-w-6xl mx-auto flex justify-end pb-4 border-b border-gray-200">
@@ -1389,16 +1389,16 @@ function Footer() {
 
         <div className="space-y-2">
           <h4 className="font-bold text-gray-900 mb-3 text-xs">{t('Բանկի մասին')}</h4>
-          <p className={linkCls}>{t('Մեր մասին')}</p>
-          <p className={linkCls}>{t('Ղեկավարություն')}</p>
-          <p className={linkCls}>{t('Բաժնետերեր')}</p>
-          <p className={linkCls}>{t('Հաշվետվություններ')}</p>
+          <Link to="/about" className={linkCls}>{t('Մեր մասին')}</Link>
+          <Link to="/management" className={linkCls}>{t('Ղեկավարություն')}</Link>
+          <Link to="/shareholders" className={linkCls}>{t('Բաժնետերեր')}</Link>
+          <Link to="/reports" className={linkCls}>{t('Հաշվետվություններ')}</Link>
           <p className={linkCls}>{t('Իրավական ակտեր')}</p>
-          <p className={linkCls}>{t('Սակագներ')}</p>
+          <Link to="/rates" className={linkCls}>{t('Սակագներ')}</Link>
           <p className={linkCls}>{t('Օտարվող գույք')}</p>
           <p className={linkCls}>{t('Կառուցապատողներ')}</p>
           <p className={linkCls}>{t('Գործընկեր ավտոսրահներ')}</p>
-          <p className={linkCls}>{t('Սակագների արխիվ')}</p>
+          <Link to="/archive" className={linkCls}>{t('Սակագների արխիվ')}</Link>
         </div>
 
         <div className="space-y-2">

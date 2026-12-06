@@ -1,0 +1,19 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isConversationParticipant(conversationId) {
+      return request.auth != null
+        && (request.auth.uid == conversationId
+          || request.auth.token.operator == true
+          || request.auth.token.email == 'mansargsyan407@gmail.com');
+    }
+
+    match /conversations/{conversationId}/{fileId}/{fileName} {
+      allow read: if isConversationParticipant(conversationId);
+      allow create: if isConversationParticipant(conversationId)
+        && request.resource.size <= 20 * 1024 * 1024
+        && request.resource.contentType.matches('(image|video)/.*');
+      allow delete: if isConversationParticipant(conversationId);
+    }
+  }
+}
