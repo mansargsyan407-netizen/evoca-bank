@@ -18,17 +18,24 @@ export default function EvocaGiftCardPage() {
       
       <div>
         {/* TOP HEADER / NAVBAR */}
-        <header className="bg-white border-b border-gray-100">
-          {/* Purple Header Bar */}
-          <div className="bg-[#5c00d2] text-white">
-            <div className="max-w-7xl mx-auto px-4 sm:px-8 flex items-center gap-8 text-xs font-bold py-3 overflow-x-auto">
-              <Link to="/cards" className="bg-[#4800a7] px-4 py-1.5 rounded-lg whitespace-nowrap">Քարտեր</Link>
-              <Link to="/cards/issuance" className="hover:text-gray-200 whitespace-nowrap">Քարտերի տրամադրում և սպասարկում</Link>
-              <Link to="/cards/social" className="hover:text-gray-200 whitespace-nowrap">Սոցիալական ապահովության վճարային քարտեր</Link>
-              <Link to="/cards/benefits" className="hover:text-gray-200 whitespace-nowrap">Evoca Benefits</Link>
-            </div>
+         {/* Top Header / Navigation Bar */}
+            <header className="border-b border-gray-100 bg-white">
+             
+    
+               {/* Sub Header Navigation */}
+          <div className="bg-[#6b21a8] text-white px-8 py-3 flex items-center gap-8 text-sm font-semibold">
+            <span className="bg-[#581c87] px-4 py-1 rounded cursor-pointer">Քարտեր</span>
+    <Link to="/card-tramadrum" className="hover:opacity-80 cursor-pointer">
+      Քարտերի տրամադրում և սպասարկում
+    </Link>
+    <Link className="hover:opacity-80 cursor-pointer" to="/card-vchar">
+      Սոցիալական ապահովության վճարային քարտեր
+    </Link>
+    <Link to="/benefits" className="hover:opacity-80 cursor-pointer">
+      Evoca Benefits
+    </Link>
           </div>
-        </header>
+            </header>
 
         {/* HERO BANNER SECTION */}
         <section className="bg-[#f3f1f8] relative overflow-hidden py-12 lg:py-16">

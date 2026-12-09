@@ -26,10 +26,16 @@ export default function VisaInfinitePage() {
         <div className="bg-[#6b21a8] text-white text-xs font-semibold">
           <div className="max-w-7xl mx-auto px-6 flex items-center gap-8 py-3">
             <span className="bg-purple-950/40 px-3 py-1.5 rounded-md cursor-pointer">Քարտեր</span>
-            <span className="hover:text-gray-200 cursor-pointer">Քարտերի տրամադրում և սպասարկում</span>
-            <span className="hover:text-gray-200 cursor-pointer">Սոցիալական ապահովության վճարային քարտեր</span>
-            <span className="hover:text-gray-200 cursor-pointer">Evoca Benefits</span>
-          </div>
+            <Link to="/card-tramadrum" className="hover:opacity-80 cursor-pointer">
+              Քարտերի տրամադրում և սպասարկում
+            </Link>
+            <Link className="hover:opacity-80 cursor-pointer" to="/card-vchar">
+  Սոցիալական ապահովության վճարային քարտեր
+</Link>
+
+<Link to="/benefits" className="hover:opacity-80 cursor-pointer">
+  Evoca Benefits
+</Link>          </div>
         </div>
       </header>
 

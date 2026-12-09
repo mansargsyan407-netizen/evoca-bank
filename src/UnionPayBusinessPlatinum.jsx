@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { Navigation } from 'swiper/modules';
 
@@ -8,33 +8,44 @@ import 'swiper/css';
 import 'swiper/css/navigation';
 
 import { useFirebasePublicData } from './useFirebasePublicData';
-import { pageData_UnionPayBusinessPlatinum_cardsData, pageData_UnionPayBusinessPlatinum_subNavItems } from './sitePageData';
+import { pageData_UnionPayBusinessPlatinum_cardsData } from './sitePageData';
+
+// Sub-navigation: ամեն կետ ունի իր path-ը։ Path-երը փոխիր քո Route-երի համաձայն։
+const subNavLinks = [
+  { label: 'Քարտեր', path: '/cards' },
+  { label: 'Քարտերի տրամադրում և սպասարկում', path: '/card-tramadrum' },
+  { label: 'Սոցիալական ապահովության վճարային քարտեր', path: '/card-vchar' },
+  { label: 'Evoca Benefits', path: '/benefits' },
+];
+
 const UnionPayBusinessPlatinum = () => {
+  const { pathname } = useLocation();
   const [activeTab, setActiveTab] = useState('about');
-  const [activeSubNav, setActiveSubNav] = useState('Քարտեր');
 
-const cardsData = useFirebasePublicData('siteContent/pageData/UnionPayBusinessPlatinum/cardsData', pageData_UnionPayBusinessPlatinum_cardsData);
+  const cardsData = useFirebasePublicData('siteContent/pageData/UnionPayBusinessPlatinum/cardsData', pageData_UnionPayBusinessPlatinum_cardsData);
 
-  const subNavItems = useFirebasePublicData('siteContent/pageData/UnionPayBusinessPlatinum/subNavItems', pageData_UnionPayBusinessPlatinum_subNavItems);
+  // «Քարտեր»-ը ակտիվ է նաև քարտի դետալ էջում (/cards/...), մյուսները՝ ճիշտ համընկնման դեպքում
+  const isActive = (path) =>
+    pathname === path || (path === '/cards' && pathname.startsWith('/cards'));
 
   return (
     <div className="w-full bg-white text-gray-900 font-sans">
 
       {/* ================= PURPLE SUB-HEADER ================= */}
-      <header className="w-full bg-[#6b21a8]">
+      <header className="w-full bg-[#6b21a8] relative z-10">
         <div className="max-w-7xl mx-auto flex items-center px-6">
-          {subNavItems.map((item) => (
-            <button
-              key={item}
-              onClick={() => setActiveSubNav(item)}
+          {subNavLinks.map((item) => (
+            <Link
+              key={item.path}
+              to={item.path}
               className={`py-3.5 px-6 text-xs font-semibold text-white transition-all duration-200 border-b-2 ${
-                activeSubNav === item
+                isActive(item.path)
                   ? 'bg-[#5b1993] border-white font-bold'
                   : 'bg-transparent border-transparent hover:bg-[#5b1993]/50'
               }`}
             >
-              {item}
-            </button>
+              {item.label}
+            </Link>
           ))}
         </div>
       </header>
@@ -50,9 +61,9 @@ const cardsData = useFirebasePublicData('siteContent/pageData/UnionPayBusinessPl
           </p>
         </div>
         <div>
-          <img 
-            src="https://www.evoca.am/images-cache/cards/1/17249401821904/415x261.png" 
-            alt="UnionPay Business Platinum" 
+          <img
+            src="https://www.evoca.am/images-cache/cards/1/17249401821904/415x261.png"
+            alt="UnionPay Business Platinum"
             className="w-96 rounded-xl drop-shadow-2xl"
           />
         </div>
@@ -60,8 +71,8 @@ const cardsData = useFirebasePublicData('siteContent/pageData/UnionPayBusinessPl
 
       {/* ================= BREADCRUMBS ================= */}
       <div className="px-16 py-4 flex items-center gap-4 text-xs text-gray-500 max-w-7xl mx-auto">
-        <Link 
-          to="/cards" 
+        <Link
+          to="/cards"
           className="flex items-center gap-1 border border-gray-300 px-4 py-1.5 rounded-full text-gray-700 font-semibold hover:bg-gray-100 transition"
         >
           ← Վերադառնալ
@@ -85,21 +96,21 @@ const cardsData = useFirebasePublicData('siteContent/pageData/UnionPayBusinessPl
       <section className="px-16 py-6 mb-12 max-w-7xl mx-auto">
         {/* Tabs */}
         <div className="border-b border-gray-200 flex gap-8 mb-8">
-          <button 
+          <button
             onClick={() => setActiveTab('about')}
             className={`pb-3 text-xs font-bold transition-all ${
-              activeTab === 'about' 
-                ? 'text-purple-700 border-b-2 border-purple-700' 
+              activeTab === 'about'
+                ? 'text-purple-700 border-b-2 border-purple-700'
                 : 'text-gray-500 hover:text-gray-700'
             }`}
           >
             Քարտի մասին
           </button>
-          <button 
+          <button
             onClick={() => setActiveTab('tariffs')}
             className={`pb-3 text-xs font-bold transition-all ${
-              activeTab === 'tariffs' 
-                ? 'text-purple-700 border-b-2 border-purple-700' 
+              activeTab === 'tariffs'
+                ? 'text-purple-700 border-b-2 border-purple-700'
                 : 'text-gray-500 hover:text-gray-700'
             }`}
           >
@@ -372,32 +383,32 @@ const cardsData = useFirebasePublicData('siteContent/pageData/UnionPayBusinessPl
           }}
           className="w-full"
         >
-         {cardsData.map((card, index) => (
-  <SwiperSlide key={`${card.id}-${index}`}>
-    <Link 
-      to={card.path || card.link} 
-      className="flex flex-col items-center text-center cursor-pointer group/card block"
-    >
-      <div className="w-full flex items-center justify-center mb-4 transition-transform duration-300 group-hover/card:scale-[1.03]">
-        <img
-          src={card.image || card.imgUrl}
-          alt={card.name || card.title}
-          className="w-full h-auto object-contain drop-shadow-lg"
-        />
-      </div>
-      <h3 className="font-bold text-gray-900 text-sm md:text-base group-hover/card:text-purple-700 transition-colors">
-        {card.name || card.title}
-      </h3>
-    </Link>
-  </SwiperSlide>
-))}
+          {cardsData.map((card, index) => (
+            <SwiperSlide key={`${card.id}-${index}`}>
+              <Link
+                to={card.path || card.link}
+                className="flex flex-col items-center text-center cursor-pointer group/card block"
+              >
+                <div className="w-full flex items-center justify-center mb-4 transition-transform duration-300 group-hover/card:scale-[1.03]">
+                  <img
+                    src={card.image || card.imgUrl}
+                    alt={card.name || card.title}
+                    className="w-full h-auto object-contain drop-shadow-lg"
+                  />
+                </div>
+                <h3 className="font-bold text-gray-900 text-sm md:text-base group-hover/card:text-purple-700 transition-colors">
+                  {card.name || card.title}
+                </h3>
+              </Link>
+            </SwiperSlide>
+          ))}
         </Swiper>
       </section>
 
       {/* ================= ՕՆԼԱՅՆ ԵՎ ՄՈԲԱՅԼ ԲԱՆԿԻՆԳ BANNER ================= */}
       <section className="w-full bg-[#6b21a8] text-white py-14 px-16 relative overflow-hidden">
         <div className="max-w-7xl mx-auto flex flex-col lg:flex-row items-center justify-between gap-12 relative z-10">
-          
+
           {/* Mockup / Video */}
           <div className="w-full lg:w-1/2 flex items-center justify-center">
             <div className="relative w-full max-w-[440px]">

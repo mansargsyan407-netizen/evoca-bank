@@ -18,9 +18,15 @@ export default function TravelCardPage() {
       {/* Sub Header Navigation */}
       <div className="bg-[#6b21a8] text-white px-8 py-3 flex items-center gap-8 text-sm font-semibold">
         <span className="bg-[#581c87] px-4 py-1 rounded cursor-pointer">Քարտեր</span>
-        <span className="hover:opacity-80 cursor-pointer">Քարտերի տրամադրում և սպասարկում</span>
-        <span className="hover:opacity-80 cursor-pointer">Սոցիալական ապահովության վճարային քարտեր</span>
-        <span className="hover:opacity-80 cursor-pointer">Evoca Benefits</span>
+<Link to="/card-tramadrum" className="hover:opacity-80 cursor-pointer">
+  Քարտերի տրամադրում և սպասարկում
+</Link>
+<Link className="hover:opacity-80 cursor-pointer" to="/card-vchar">
+  Սոցիալական ապահովության վճարային քարտեր
+</Link>
+<Link to="/benefits" className="hover:opacity-80 cursor-pointer">
+  Evoca Benefits
+</Link>
       </div>
 
       {/* Hero Section */}

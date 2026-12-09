@@ -190,18 +190,24 @@ const DigitalGiftCardDetails = () => {
     <div className="min-h-screen bg-white text-gray-800 font-sans flex flex-col justify-between">
       <div>
         {/* Top Header Navigation Bar */}
-        <header className="border-b border-gray-100 bg-white">
-         
-
-          <div className="bg-[#6b21a8] text-white text-xs py-2.5 px-6">
-            <div className="max-w-7xl mx-auto flex items-center gap-8">
-              <span className="bg-purple-900/60 px-3 py-1 rounded font-bold cursor-pointer">Քարտեր</span>
-              <span className="hover:text-purple-200 cursor-pointer">Քարտերի տրամադրում և սպասարկում</span>
-              <span className="hover:text-purple-200 cursor-pointer">Սոցիալական ապահովության վճարային քարտեր</span>
-              <span className="hover:text-purple-200 cursor-pointer">Evoca Benefits</span>
-            </div>
-          </div>
-        </header>
+            {/* Top Header / Navigation Bar */}
+               <header className="border-b border-gray-100 bg-white">
+                
+       
+                  {/* Sub Header Navigation */}
+             <div className="bg-[#6b21a8] text-white px-8 py-3 flex items-center gap-8 text-sm font-semibold">
+               <span className="bg-[#581c87] px-4 py-1 rounded cursor-pointer">Քարտեր</span>
+       <Link to="/card-tramadrum" className="hover:opacity-80 cursor-pointer">
+         Քարտերի տրամադրում և սպասարկում
+       </Link>
+       <Link className="hover:opacity-80 cursor-pointer" to="/card-vchar">
+         Սոցիալական ապահովության վճարային քարտեր
+       </Link>
+       <Link to="/benefits" className="hover:opacity-80 cursor-pointer">
+         Evoca Benefits
+       </Link>
+             </div>
+               </header>
 
         {/* Top Hero Banner */}
         <div className="bg-gradient-to-r from-[#f0f3fe] via-[#f7f5ff] to-[#f4efff] py-16 px-6 md:px-16 relative overflow-hidden">

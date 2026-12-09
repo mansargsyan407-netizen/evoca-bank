@@ -45,15 +45,23 @@ export default function CardDetails4U() {
         </div>
       </header>
 
-      {/* Sub Header Navigation Bar */}
-      <div className="bg-[#6b21a8] text-white py-2 px-4 md:px-12 text-xs font-medium">
-        <div className="max-w-7xl mx-auto flex items-center gap-6">
-          <span className="bg-purple-900/60 px-3 py-1 rounded-md cursor-pointer">Քարտեր</span>
-          <span className="hover:text-purple-200 cursor-pointer">Քարտերի տրամադրում և սպասարկում</span>
-          <span className="hover:text-purple-200 cursor-pointer">Սոցիալական ապահովության վճարային քարտեր</span>
-          <span className="hover:text-purple-200 cursor-pointer">Evoca Benefits</span>
-        </div>
-      </div>
+        
+               
+      
+                 {/* Sub Header Navigation */}
+            <div className="bg-[#6b21a8] text-white px-8 py-3 flex items-center gap-8 text-sm font-semibold">
+              <span className="bg-[#581c87] px-4 py-1 rounded cursor-pointer">Քարտեր</span>
+      <Link to="/card-tramadrum" className="hover:opacity-80 cursor-pointer">
+        Քարտերի տրամադրում և սպասարկում
+      </Link>
+      <Link className="hover:opacity-80 cursor-pointer" to="/card-vchar">
+        Սոցիալական ապահովության վճարային քարտեր
+      </Link>
+      <Link to="/benefits" className="hover:opacity-80 cursor-pointer">
+        Evoca Benefits
+      </Link>
+            </div>
+          
 
       {/* 2. Hero Section */}
       <div className="bg-gradient-to-r from-purple-50 via-purple-100/40 to-purple-50 py-12 px-4 md:px-12 relative overflow-hidden">

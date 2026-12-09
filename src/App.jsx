@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Outlet } from 'react-router-dom';
 import { AuthProvider } from './AuthContext';
-import EvocaChatWidget from './EvocaChatWidget';
 import EvocaOn from './EvocaOn';
 import { Tr } from './i18n';
-
+import CardTramadrum from './CardTramadrum';
 import Header from './Header';
 import HeroSlider from './HeroSlider';
 import TravelCardPage from './TravelCardPage';
@@ -188,6 +187,10 @@ import InternshipPage from './InternshipPage';
 import EvocaBridge from './EvocaBridge';
 import NotFound from './NotFound';
 import OrderCallModal from './OrderCallModal';
+import EvocaChatWidget from './EvocaChatWidget';
+import CardVchar from './CardVchar';
+import Benefits from './Benefits';
+import SiteSearch from './SiteSearch';
 
 const MainLayout = () => {
   const [callOpen, setCallOpen] = useState(false);
@@ -213,6 +216,9 @@ export default function App() {
           <Route element={<MainLayout />}>
             <Route path="/" element={<HeroSlider />} />
             <Route path="/evoca-on" element={<EvocaOn />} />
+
+            <Route path="/card-tramadrum" element={<CardTramadrum />} />
+            <Route path="/card-vchar" element={<CardVchar />} />
 
             <Route path="/cards/travel-card" element={<TravelCardPage />} />
             <Route path="/cards/arca-classic" element={<CardDetails4U />} />
@@ -324,7 +330,8 @@ export default function App() {
             <Route path="/business/mpos" element={<EvocaMpos />} />
 
             <Route path="/careers" element={<CareersPage />} />
-            <Route path="/benefits" element={<BenefitsPage />} />
+            <Route path="/benefits" element={<Benefits />} />
+            <Route path="/benefits-page" element={<BenefitsPage />} />
             <Route path="/faq" element={<FaqPage />} />
             <Route path="/how-to-apply" element={<HowToApplyPage />} />
             <Route path="/work" element={<WorkPage />} />
@@ -430,7 +437,10 @@ export default function App() {
             <Route path="/cards/3" element={<WilcoVisaInfiniteDetails />} />
             <Route path="/news/products/evocabank-wilco" element={<WilcoVisaInfiniteDetails />} />
 
-            {/* 404՝ ցանկացած գոյություն չունեցող հասցե (/pmz-loan-ն էլ կընկնի այստեղ) */}
+            {/* Կայքի որոնման fallback էջ */}
+            <Route path="/site-search" element={<SiteSearch />} />
+
+            {/* 404՝ ցանկացած գոյություն չունեցող հասցե */}
             <Route path="*" element={<NotFound />} />
           </Route>
 

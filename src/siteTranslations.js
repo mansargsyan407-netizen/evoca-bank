@@ -1,6 +1,9 @@
 import { ru, en } from './translations.js';
 import { ruAvand, enAvand } from './translations.avand.js';
 import { ruAccounts, enAccounts } from './translations.accounts.js';
+import { ruAccountsPages, enAccountsPages } from './translations.accountsPages.js';
+import { ruBussnesPage, enBussnesPage } from './translations.bussnesPage.js';
+import { ruVehicleLeasing, enVehicleLeasing } from './translations.vehicleLeasing.js';
 import { ruHero, enHero } from './translations.hero.js';
 import { ruIndividual, enIndividual } from './translations.individual.js';
 import { ruPower, enPower } from './translations.evocapower.js';
@@ -27,6 +30,9 @@ export const SITE_TRANSLATIONS = {
     // Avand-ը առաջինն է, որպեսզի արդեն եղած թարգմանությունները չվերագրվեն
     ...ruAvand,
     ...ruAccounts,
+    ...ruAccountsPages,
+    ...ruBussnesPage,
+    ...ruVehicleLeasing,
     ...ru,
     ...ruHero,
     ...ruIndividual,
@@ -52,6 +58,9 @@ export const SITE_TRANSLATIONS = {
   en: {
     ...enAvand,
     ...enAccounts,
+    ...enAccountsPages,
+    ...enBussnesPage,
+    ...enVehicleLeasing,
     ...en,
     ...enHero,
     ...enIndividual,

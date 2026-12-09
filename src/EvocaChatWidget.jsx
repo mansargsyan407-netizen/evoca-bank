@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import {
   MessageCircle, X, Send, ArrowLeft, User as UserIcon,
   Mic, MicOff, Square, Play, Pause,
-  Phone, PhoneOff, Video, VideoOff, Trash2,
+  Phone, PhoneOff, Video, VideoOff, Trash2, MapPin,
 } from "lucide-react";
 import {
   collection, doc, onSnapshot, addDoc, deleteDoc, setDoc, updateDoc,
@@ -19,6 +19,11 @@ const TOKEN_URL = "https://token-server-livid.vercel.app/api/token";
 const MAX_RECORD_MS = 20000;
 const RING_TIMEOUT_MS = 30000;
 const ENDED = ["ended", "declined", "missed"];
+const LIVE_MS = 15 * 60 * 1000; // ապրող տեղադրության տևողությունը՝ 15 րոպե
+const LIVE_THROTTLE_MS = 8000; // թարմացման նվազագույն ընդմիջում
+const TARGET_ACCURACY_M = 25; // ≤25 մ՝ ուղարկվում է անմիջապես
+const GOOD_ACCURACY_M = 100; // ≤100 մ՝ համարվում է ճշգրիտ, ավելին՝ հարցնում ենք user-ին
+const LIVE_MAX_ACC_M = 150; // ապրող ռեժիմը չի սկսվում ավելի վատ ճշգրտությամբ
 
 const blobToBase64 = (blob) =>
   new Promise((res, rej) => {
@@ -67,6 +72,62 @@ function VoiceBubble({ dataUrl, mine }) {
   );
 }
 
+/* ---------- Location bubble ---------- */
+function LocationBubble({ lat, lng, mine, live, ended, liveUntil, accuracy }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!live || ended) return;
+    const t = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(t);
+  }, [live, ended]);
+
+  const active = !!live && !ended && (liveUntil || 0) > now;
+  const embed = `https://maps.google.com/maps?q=${lat},${lng}&z=18&output=embed`;
+  const link = `https://www.google.com/maps?q=${lat},${lng}`;
+
+  return (
+    <div className={`w-56 max-w-[75%] overflow-hidden rounded-2xl ${bubble(mine)}`}>
+      {live && (
+        <div className="flex items-center gap-1.5 px-3 pt-2 text-[11px] font-bold">
+          {active ? (
+            <>
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+              Ապրող տեղադրություն
+            </>
+          ) : (
+            "Ապրող տեղադրությունն ավարտվել է"
+          )}
+        </div>
+      )}
+      <iframe
+        title="Location"
+        src={embed}
+        loading="lazy"
+        referrerPolicy="no-referrer-when-downgrade"
+        className="mt-1 h-32 w-full border-0"
+      />
+      <a
+        href={link}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center gap-1 px-3 py-2 text-xs font-bold underline"
+      >
+        <MapPin className="h-3.5 w-3.5" /> Բացել Google Maps-ում
+      </a>
+      {typeof accuracy === "number" && (
+        <div className={`px-3 pb-2 text-[10px] font-semibold ${accuracy > 100 ? "text-amber-500" : "opacity-80"}`}>
+          {accuracy > 100
+            ? `Մոտավոր տեղադրություն (±${accuracy} մ). սարքը GPS չունի կամ ազդանշանը թույլ է`
+            : `Ճշգրտություն՝ ±${accuracy} մ`}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ---------- Widget ---------- */
 export default function ChatWidget() {
   const { user, login } = useAuth();
@@ -79,6 +140,10 @@ export default function ChatWidget() {
   const [text, setText] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [locConfirm, setLocConfirm] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [liveActive, setLiveActive] = useState(false);
+  const [pendingLoc, setPendingLoc] = useState(null);
 
   const [incoming, setIncoming] = useState(null);
   const [activeCall, setActiveCall] = useState(null);
@@ -91,6 +156,11 @@ export default function ChatWidget() {
   const recorderRef = useRef(null);
   const chunksRef = useRef([]);
   const recTimeoutRef = useRef(null);
+
+  const watchIdRef = useRef(null);
+  const liveRef = useRef(null);
+  const liveTimerRef = useRef(null);
+  const lastSentRef = useRef(0);
 
   const clientRef = useRef(null);
   const tracksRef = useRef([]);
@@ -144,9 +214,24 @@ export default function ChatWidget() {
     return onSnapshot(
       collection(db, "users"),
       (snap) => {
-        const list = snap.docs
-          .map((d) => d.data())
-          .filter((u) => u.email && !ADMIN_EMAILS.includes(u.email));
+        // Նույն email-ով մի քանի փաստաթուղթ → մեկ user (պահում ենք ամենաթարմը)
+        const byEmail = new Map();
+        snap.docs.forEach((d) => {
+          const u = d.data();
+          if (!u.email || ADMIN_EMAILS.includes(u.email)) return;
+          const key = u.email.trim().toLowerCase();
+          const prev = byEmail.get(key);
+          if (!prev) { byEmail.set(key, u); return; }
+          const newer = (u.lastMessageAt?.seconds || 0) > (prev.lastMessageAt?.seconds || 0);
+          const base = newer ? u : prev;
+          const other = newer ? prev : u;
+          byEmail.set(key, {
+            ...base,
+            name: base.name || other.name,
+            picture: base.picture || other.picture || "",
+          });
+        });
+        const list = Array.from(byEmail.values());
         list.sort((a, b) => (b.lastMessageAt?.seconds || 0) - (a.lastMessageAt?.seconds || 0));
         setUsers(list);
       },
@@ -168,7 +253,7 @@ export default function ChatWidget() {
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
 
   const send = async (payload, preview) => {
-    await addDoc(collection(db, "conversations", convId, "messages"), {
+    const ref = await addDoc(collection(db, "conversations", convId, "messages"), {
       ...payload,
       sender: isAdmin ? "admin" : "user",
       createdAt: serverTimestamp(),
@@ -184,6 +269,7 @@ export default function ChatWidget() {
       },
       { merge: true }
     );
+    return ref;
   };
 
   const sendText = async (e) => {
@@ -237,6 +323,158 @@ export default function ChatWidget() {
     }
   };
   const stopRecording = () => recorderRef.current?.state === "recording" && recorderRef.current.stop();
+
+  /* ---------- Տեղադրություն ---------- */
+  const geoError = (err) => {
+    setLocating(false);
+    if (err.code === 1) setCallError("Տեղադրության թույլտվությունը մերժված է։ Թույլատրեք այն browser-ի կարգավորումներից։");
+    else if (err.code === 3) setCallError("Տեղադրությունը որոշելու ժամանակը սպառվեց։ Փորձեք նորից։");
+    else setCallError("Չհաջողվեց որոշել տեղադրությունը։");
+  };
+
+  /* Տեղադրության հաղորդագրության ուղարկում */
+  const postLocation = async (c) => {
+    setPendingLoc(null);
+    setLocating(true);
+    try {
+      await send(
+        { type: "location", lat: c.latitude, lng: c.longitude, accuracy: Math.round(c.accuracy) },
+        "📍 Տեղադրություն"
+      );
+    } catch (err) {
+      onSnapError("location")(err);
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  /* Մեկանգամյա տեղադրություն */
+  const sendLocation = () => {
+    setLocConfirm(false);
+    if (!convId) return;
+    if (!navigator.geolocation) {
+      setCallError("Ձեր browser-ը չի աջակցում տեղադրության որոշմանը։");
+      return;
+    }
+    setLocating(true);
+
+    // Սպասում ենք ամենաճշգրիտ GPS ազդանշանին (մինչև ~12 վրկ կամ ≤25 մ ճշգրտություն)
+    let best = null;
+    let done = false;
+    let watchId = null;
+    let timer = null;
+
+    const finish = async () => {
+      if (done) return;
+      done = true;
+      navigator.geolocation.clearWatch(watchId);
+      clearTimeout(timer);
+      if (!best) {
+        setLocating(false);
+        setCallError("Չհաջողվեց որոշել տեղադրությունը։");
+        return;
+      }
+      if (best.accuracy <= GOOD_ACCURACY_M) {
+        postLocation(best);
+      } else {
+        // Ճշգրտությունը ցածր է. չենք ուղարկում «պատահական» կետ առանց հարցնելու
+        setLocating(false);
+        setPendingLoc(best);
+      }
+    };
+
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        if (!best || accuracy < best.accuracy) best = { latitude, longitude, accuracy };
+        if (accuracy <= TARGET_ACCURACY_M) finish();
+      },
+      (err) => {
+        if (done) return;
+        if (best) return finish();
+        done = true;
+        navigator.geolocation.clearWatch(watchId);
+        clearTimeout(timer);
+        geoError(err);
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+    );
+    timer = setTimeout(finish, 18000);
+  };
+
+  /* Ապրող տեղադրության կանգնեցում (օգտագործում է միայն ref-եր) */
+  const stopLive = useCallback(() => {
+    if (watchIdRef.current != null) {
+      navigator.geolocation?.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    clearTimeout(liveTimerRef.current);
+    liveTimerRef.current = null;
+    const cur = liveRef.current;
+    liveRef.current = null;
+    if (cur?.ref) updateDoc(cur.ref, { ended: true }).catch(() => {});
+    setLiveActive(false);
+    setLocating(false);
+  }, []);
+
+  /* Ապրող տեղադրության սկիզբ (15 րոպե) */
+  const startLive = () => {
+    setLocConfirm(false);
+    if (!convId || liveRef.current || watchIdRef.current != null) return;
+    if (!navigator.geolocation) {
+      setCallError("Ձեր browser-ը չի աջակցում տեղադրության որոշմանը։");
+      return;
+    }
+    setLocating(true);
+    let creating = false;
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      async (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        const data = { lat: latitude, lng: longitude, accuracy: Math.round(accuracy) };
+        // Վատ ճշգրտությամբ դիրքերը չեն ուղարկվում
+        if (!liveRef.current && accuracy > LIVE_MAX_ACC_M) return;
+        if (liveRef.current && accuracy > 300) return;
+        try {
+          if (!liveRef.current) {
+            if (creating) return;
+            creating = true;
+            const until = Date.now() + LIVE_MS;
+            const ref = await send(
+              { type: "location", ...data, live: true, ended: false, liveUntil: until },
+              "📍 Ապրող տեղադրություն"
+            );
+            liveRef.current = { ref, until };
+            lastSentRef.current = Date.now();
+            setLiveActive(true);
+            setLocating(false);
+            clearTimeout(liveTimerRef.current);
+            liveTimerRef.current = setTimeout(stopLive, LIVE_MS);
+            return;
+          }
+          if (Date.now() - lastSentRef.current < LIVE_THROTTLE_MS) return;
+          lastSentRef.current = Date.now();
+          await updateDoc(liveRef.current.ref, { ...data, updatedAt: serverTimestamp() });
+        } catch (err) {
+          onSnapError("location")(err);
+          stopLive();
+        }
+      },
+      (err) => {
+        geoError(err);
+        stopLive();
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+    );
+
+    // Եթե 25 վրկ-ում ճշգրիտ դիրք չստացվեց՝ չենք սկսում
+    liveTimerRef.current = setTimeout(() => {
+      if (!liveRef.current) {
+        setCallError("Չհաջողվեց ստանալ ճշգրիտ տեղադրություն։ Փորձեք հեռախոսից՝ GPS-ը միացված, բացօթյա։");
+        stopLive();
+      }
+    }, 25000);
+  };
 
   /* ---------- Agora ---------- */
   const leaveChannel = async () => {
@@ -404,12 +642,13 @@ export default function ChatWidget() {
     const onLeave = () => {
       const id = callIdRef.current;
       if (id) updateDoc(doc(db, "calls", id), { status: "ended" }).catch(() => {});
+      stopLive();
     };
     window.addEventListener("pagehide", onLeave);
     return () => window.removeEventListener("pagehide", onLeave);
-  }, []);
+  }, [stopLive]);
 
-  useEffect(() => () => { leaveChannel(); }, []);
+  useEffect(() => () => { leaveChannel(); stopLive(); }, []);
 
   const startCall = async (type) => {
     if (!convId || activeCall) return;
@@ -481,6 +720,78 @@ export default function ChatWidget() {
 
   return (
     <>
+      {/* Location confirm */}
+      {locConfirm && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-xs rounded-2xl bg-white p-5 text-center shadow-2xl">
+            <MapPin className="mx-auto mb-2 h-10 w-10 text-[#e05a4e]" />
+            <h3 className="text-sm font-black text-[#0d3a5c]">Կիսվե՞լ տեղադրությամբ</h3>
+            <p className="mt-1 text-xs text-gray-500">
+              Ձեր գտնվելու վայրը կուղարկվի այս զրույցում և կերևա Google Maps-ով։
+              Browser-ը նույնպես կհարցնի թույլտվություն։
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                onClick={sendLocation}
+                className="rounded-full bg-[#e05a4e] py-2 text-xs font-black text-white hover:bg-[#c94a3f]"
+              >
+                Ուղարկել հիմա (մեկ անգամ)
+              </button>
+              <button
+                onClick={startLive}
+                className="rounded-full bg-[#0d3a5c] py-2 text-xs font-black text-white hover:bg-[#0a2e49]"
+              >
+                Կիսվել ապրող՝ 15 րոպե
+              </button>
+              <button
+                onClick={() => setLocConfirm(false)}
+                className="rounded-full bg-gray-100 py-2 text-xs font-black text-gray-600 hover:bg-gray-200"
+              >
+                Չեղարկել
+              </button>
+            </div>
+            <p className="mt-3 text-[10px] text-gray-400">
+              Ապրող տեղադրությունը կարող եք կանգնեցնել ցանկացած պահի։
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Low accuracy warning */}
+      {pendingLoc && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-xs rounded-2xl bg-white p-5 text-center shadow-2xl">
+            <MapPin className="mx-auto mb-2 h-10 w-10 text-amber-500" />
+            <h3 className="text-sm font-black text-[#0d3a5c]">Տեղադրությունը ճշգրիտ չէ</h3>
+            <p className="mt-1 text-xs text-gray-500">
+              Սարքը որոշել է ձեր դիրքը միայն մոտավորապես՝ ±{Math.round(pendingLoc.accuracy)} մ ճշգրտությամբ։
+              Քարտեզի կետը կարող է տարբերվել իրական վայրից։
+              Ճշգրիտ արդյունքի համար փորձեք հեռախոսից՝ GPS-ը միացված, բացօթյա կամ պատուհանի մոտ։
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                onClick={() => { setPendingLoc(null); sendLocation(); }}
+                className="rounded-full bg-[#e05a4e] py-2 text-xs font-black text-white hover:bg-[#c94a3f]"
+              >
+                Փորձել նորից
+              </button>
+              <button
+                onClick={() => postLocation(pendingLoc)}
+                className="rounded-full bg-gray-100 py-2 text-xs font-black text-gray-600 hover:bg-gray-200"
+              >
+                Ուղարկել միևնույնն է
+              </button>
+              <button
+                onClick={() => setPendingLoc(null)}
+                className="rounded-full bg-gray-100 py-2 text-xs font-black text-gray-600 hover:bg-gray-200"
+              >
+                Չեղարկել
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Error toast */}
       {callError && (
         <div role="alert" className="fixed bottom-28 right-6 z-[80] w-72 rounded-2xl border border-red-200 bg-red-50 p-3 shadow-xl">
@@ -599,6 +910,9 @@ export default function ChatWidget() {
                         )}
                         <div className="min-w-0">
                           <p className="truncate text-xs font-bold text-[#0d3a5c]">{u.name}</p>
+                          {users.filter((x) => x.name === u.name).length > 1 && (
+                            <p className="truncate text-[10px] font-semibold text-[#e05a4e]">{u.email}</p>
+                          )}
                           <p className="truncate text-[10px] text-gray-400">{u.lastMessageText || u.email}</p>
                         </div>
                       </button>
@@ -627,6 +941,24 @@ export default function ChatWidget() {
                   )}
                 </div>
 
+                {liveActive && (
+                  <div className="flex items-center justify-between gap-2 border-b border-emerald-100 bg-emerald-50 px-3 py-2">
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700">
+                      <span className="relative flex h-2 w-2">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                      </span>
+                      Ձեր տեղադրությունը կիսվում է
+                    </span>
+                    <button
+                      onClick={stopLive}
+                      className="rounded-full bg-red-500 px-3 py-1 text-[11px] font-black text-white hover:bg-red-600"
+                    >
+                      Կանգնեցնել
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex-1 space-y-2 overflow-y-auto bg-slate-50 p-3">
                   {!convId && <p className="mt-10 text-center text-xs text-gray-400">Ընտրիր user ձախ ցուցակից՝ զրույցը սկսելու համար</p>}
                   {messages.map((m) => {
@@ -645,6 +977,16 @@ export default function ChatWidget() {
                         )}
                         {m.type === "voice" ? (
                           <VoiceBubble dataUrl={m.audioData} mine={mine} />
+                        ) : m.type === "location" ? (
+                          <LocationBubble
+                            lat={m.lat}
+                            lng={m.lng}
+                            mine={mine}
+                            live={m.live}
+                            ended={m.ended}
+                            liveUntil={m.liveUntil}
+                            accuracy={m.accuracy}
+                          />
                         ) : (
                           <div className={`max-w-[75%] break-words rounded-2xl px-3 py-2 text-sm ${bubble(mine)}`}>{m.text}</div>
                         )}
@@ -666,8 +1008,17 @@ export default function ChatWidget() {
                     onChange={(e) => setText(e.target.value)}
                     placeholder={isRecording ? "Ձայնագրվում է... (առավելագույն 20 վրկ)" : "Գրիր հաղորդագրություն..."}
                     disabled={!convId || isRecording}
-                    className="flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-[#e05a4e] focus:outline-none disabled:bg-gray-100"
+                    className="min-w-0 flex-1 rounded-full border border-gray-200 px-4 py-2 text-sm focus:border-[#e05a4e] focus:outline-none disabled:bg-gray-100"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setLocConfirm(true)}
+                    disabled={!convId || isRecording || locating || liveActive}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-[#0d3a5c] transition-all hover:bg-gray-200 disabled:opacity-40"
+                    aria-label="Ուղարկել տեղադրություն"
+                  >
+                    <MapPin className={`h-4 w-4 ${locating ? "animate-pulse text-[#e05a4e]" : ""}`} />
+                  </button>
                   <button
                     type="button"
                     onClick={isRecording ? stopRecording : startRecording}

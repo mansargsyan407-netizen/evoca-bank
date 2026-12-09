@@ -158,14 +158,18 @@ const SilverCard = () => {
       {/* 1. Top Navbar / Header */}
       <header className="bg-white border-b border-gray-100">
         {/* Sub-menu Purple Bar */}
-        <div className="bg-purple-600 text-white text-xs font-semibold">
-          <div className="max-w-7xl mx-auto px-4 py-3 flex space-x-8">
-            <span className="bg-purple-800 px-3 py-1 rounded-md cursor-pointer">Քարտեր</span>
-            <span className="hover:opacity-80 cursor-pointer my-auto">Քարտերի տրամադրում և սպասարկում</span>
-            <span className="hover:opacity-80 cursor-pointer my-auto">Սոցիալական ապահովության վճարային քարտեր</span>
-            <span className="hover:opacity-80 cursor-pointer my-auto">Evoca Benefits</span>
-          </div>
-        </div>
+         <div className="bg-[#6b21a8] text-white px-8 py-3 flex items-center gap-8 text-sm font-semibold">
+                    <span className="bg-[#581c87] px-4 py-1 rounded cursor-pointer">Քարտեր</span>
+            <Link to="/card-tramadrum" className="hover:opacity-80 cursor-pointer">
+              Քարտերի տրամադրում և սպասարկում
+            </Link>
+            <Link className="hover:opacity-80 cursor-pointer" to="/card-vchar">
+              Սոցիալական ապահովության վճարային քարտեր
+            </Link>
+            <Link to="/benefits" className="hover:opacity-80 cursor-pointer">
+              Evoca Benefits
+            </Link>
+                  </div>
       </header>
 
       {/* ================= 2. HERO / BANNER SECTION ================= */}

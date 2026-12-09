@@ -156,14 +156,18 @@ export default function BlueCard() {
     <div className="w-full min-h-screen bg-white text-gray-800 font-sans">
       {/* 1. Header (Նավիգացիա) */}
       <header className="border-b text-xs text-gray-600">
-        <div className="bg-purple-700 text-white text-xs">
-          <div className="max-w-7xl mx-auto flex space-x-8 px-4 py-2.5">
-            <span className="bg-purple-900 px-3 py-1 rounded font-medium cursor-pointer">Քարտեր</span>
-            <span className="cursor-pointer hover:text-gray-200">Քարտերի տրամադրում և սպասարկում</span>
-            <span className="cursor-pointer hover:text-gray-200">Սոցիալական ապահովության վճարային քարտեր</span>
-            <span className="cursor-pointer hover:text-gray-200">Evoca Benefits</span>
-          </div>
-        </div>
+         <div className="bg-[#6b21a8] text-white px-8 py-3 flex items-center gap-8 text-sm font-semibold">
+                    <span className="bg-[#581c87] px-4 py-1 rounded cursor-pointer">Քարտեր</span>
+            <Link to="/card-tramadrum" className="hover:opacity-80 cursor-pointer">
+              Քարտերի տրամադրում և սպասարկում
+            </Link>
+            <Link className="hover:opacity-80 cursor-pointer" to="/card-vchar">
+              Սոցիալական ապահովության վճարային քարտեր
+            </Link>
+            <Link to="/benefits" className="hover:opacity-80 cursor-pointer">
+              Evoca Benefits
+            </Link>
+                  </div>
       </header>
 
       {/* 2. Hero Section */}
